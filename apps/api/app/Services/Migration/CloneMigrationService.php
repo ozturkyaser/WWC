@@ -385,6 +385,7 @@ final class CloneMigrationService
      */
     public function prepare(Site $site, ?User $user = null): array
     {
+        $this->reopenFailedBackup($site);
         $migration = $this->requireStatus($site, ['preflight_ok', 'frozen', 'backed_up', 'staged', 'verified']);
         if ($migration->status === 'verified') {
             return $this->shortStatus($migration);
@@ -817,6 +818,20 @@ final class CloneMigrationService
                     });
             })
             ->exists();
+    }
+
+    private function reopenFailedBackup(Site $site): void
+    {
+        $migration = $this->latest($site);
+        if (! $migration || $migration->status !== 'failed' || $migration->switched_at) {
+            return;
+        }
+        $migration->status = 'preflight_ok';
+        $migration->outcome = null;
+        $migration->error = null;
+        $migration->approval_status = 'none';
+        $migration->save();
+        $this->audit($migration, 'preflight_ok', 'system', 'Fehlgeschlagene Sicherung wird erneut versucht');
     }
 
     private function jobRunning(Site $site): bool

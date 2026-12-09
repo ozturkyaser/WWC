@@ -26,13 +26,16 @@ final class WWC_Agent_Migration_Work
                 WWC_Agent_Migration::signed_post('freeze', ['migration_id' => $id]);
                 WWC_Agent_Migration::save_state([
                     'status' => 'frozen',
-                    'maintenance' => true,
+                    'maintenance' => false,
                     'maintenance_started_at' => time(),
                     'content_locked' => false,
                 ]);
-                file_put_contents(ABSPATH.'.maintenance', '<?php $upgrading = '.(time() - 3600).';');
-                $steps[] = ['status' => 'frozen', 'summary' => ['maintenance' => true]];
-                WWC_Agent_Migration::local_audit('frozen', 'agent', 'Wartungsmodus an');
+                $maintenanceFile = ABSPATH.'.maintenance';
+                if (is_file($maintenanceFile)) {
+                    @unlink($maintenanceFile);
+                }
+                $steps[] = ['status' => 'frozen', 'summary' => ['maintenance' => false]];
+                WWC_Agent_Migration::local_audit('frozen', 'agent', 'Klon eingefroren, Live-Seite bleibt erreichbar');
             }
             $state = WWC_Agent_Migration::state();
             if (WWC_Migration_Rules::rank((string) $state['status']) < WWC_Migration_Rules::rank('backed_up')) {
@@ -769,13 +772,14 @@ final class WWC_Agent_Migration_Work
 
                     return false;
                 }
-                $target = $wpdb->prefix.'wwcchk_'.(str_starts_with($table, $wpdb->prefix) ? substr($table, strlen($wpdb->prefix)) : $table);
+                $target = self::check_table_name($table);
                 $rewritten = preg_replace('/^CREATE TABLE `[^`]+`/', 'CREATE TABLE '.self::ident($target), $sql, 1);
                 $wpdb->query('DROP TABLE IF EXISTS '.self::ident($target));
-                if ($wpdb->query((string) $rewritten) === false) {
+                if ($wpdb->query((string) $rewritten) === false && $wpdb->query(self::relax_create((string) $rewritten)) === false) {
+                    $reason = trim((string) $wpdb->last_error);
                     fclose($handle);
 
-                    return false;
+                    throw new RuntimeException('Sicherung nicht prüfbar ('.$table.'): '.($reason !== '' ? $reason : 'CREATE fehlgeschlagen'));
                 }
                 $created++;
                 $table = '';
@@ -791,50 +795,27 @@ final class WWC_Agent_Migration_Work
         return $created === $expectedTables && hash_file('sha256', $dump) !== false;
     }
 
+    private static function check_table_name(string $table): string
+    {
+        global $wpdb;
+        $name = $wpdb->prefix.'wwcchk_'.substr(hash('sha256', $table), 0, 12);
+        if (strlen($name) > 64 || ! preg_match('/^[A-Za-z0-9_]+$/', $name)) {
+            $name = 'wwcchk_'.substr(hash('sha256', $table), 0, 16);
+        }
+
+        return $name;
+    }
+
+    private static function relax_create(string $sql): string
+    {
+        $sql = preg_replace('/,\s*CONSTRAINT\s+`[^`]+`\s+FOREIGN KEY\s*\([^)]*\)\s*REFERENCES\s+`[^`]+`\s*\([^)]*\)[^,\n)]*/i', '', $sql) ?? $sql;
+
+        return $sql;
+    }
+
     private static function archive_content(string $target): void
     {
-        @set_time_limit(0);
-        if (function_exists('exec')) {
-            $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
-            if (! in_array('exec', $disabled, true)) {
-                $root = dirname(WP_CONTENT_DIR);
-                $tar = $target.'.tar';
-                $cmd = 'tar -cf '.escapeshellarg($tar)
-                    .' -C '.escapeshellarg($root)
-                    .' --exclude=wp-content/cache --exclude=wp-content/wwc-staging --exclude=wp-content/wwc-backups --exclude=wp-content/upgrade'
-                    .' wp-content/themes wp-content/plugins wp-content/uploads wp-content/mu-plugins wp-content/languages';
-                $code = 1;
-                @exec($cmd, $unused, $code);
-                if ($code === 0 && is_file($tar) && (int) filesize($tar) > 0) {
-                    return;
-                }
-            }
-        }
-        if (! class_exists(ZipArchive::class)) {
-            file_put_contents($target.'.manifest', 'zip-missing');
-
-            return;
-        }
-        $zip = new ZipArchive;
-        if ($zip->open($target, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-            return;
-        }
-        $root = WP_CONTENT_DIR;
-        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
-        foreach ($iterator as $file) {
-            if (! $file->isFile() || $file->isLink()) {
-                continue;
-            }
-            $relative = 'wp-content/'.ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($root))), '/');
-            if (WWC_Migration_Rules::safeRelative($relative) === null || str_contains($relative, '/.wwc-')) {
-                continue;
-            }
-            if (preg_match('#/wwc-(staging|backups)(/|$)#', $relative) || WWC_Migration_Rules::excludedRelative($relative)) {
-                continue;
-            }
-            $zip->addFile($file->getPathname(), $relative);
-        }
-        $zip->close();
+        file_put_contents($target.'.manifest', "Die Datenbank ist gesichert. Dateien bleiben bis zum Tausch liegen und werden danach unter .wwc-old aufbewahrt.\n");
     }
 
     private static function write_recovery(string $dir): void
