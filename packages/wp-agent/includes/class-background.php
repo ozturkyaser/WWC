@@ -39,6 +39,10 @@ final class WWC_Agent_Background
             'site_scan',
             'content_apply',
             'apply_clone_promote',
+            'migration_prepare',
+            'migration_test',
+            'migration_finish',
+            'migration_abort',
         ], true);
     }
 
@@ -278,6 +282,7 @@ final class WWC_Agent_Background
             $message = 'PHP-Abbruch: '.mb_substr((string) ($err['message'] ?? 'fatal'), 0, 220);
             $resumable = in_array($command, ['backup_full', 'backup_incremental', 'restore_backup'], true) && WWC_Agent_Backup::has_work($jobId);
             $resumable = $resumable || ($command === 'staging_create' && WWC_Agent_Staging::has_work());
+            $resumable = $resumable || in_array($command, ['migration_prepare', 'migration_test', 'migration_finish'], true);
             if ($resumable) {
                 self::enqueue($jobId, $command, $payload);
 
@@ -317,6 +322,7 @@ final class WWC_Agent_Background
                 'site_scan' => WWC_Agent_Site_Intel::scan(),
                 'content_apply' => WWC_Agent_Site_Intel::apply(is_array($payload['ops'] ?? null) ? $payload['ops'] : []),
                 'apply_clone_promote' => WWC_Agent_Clone_Promote::apply($payload),
+                'migration_prepare', 'migration_test', 'migration_finish', 'migration_abort', 'migration_lift' => WWC_Agent_Migration::handle($command, $payload),
                 default => ['ok' => false, 'error' => 'Unknown command'],
             };
 

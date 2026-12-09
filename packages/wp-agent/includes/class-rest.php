@@ -311,6 +311,7 @@ final class WWC_Agent_Rest
             'staging_update_plugin', 'staging_update_theme', 'update_batch', 'staging_promote',
             'apply_clone_promote',
             'security_harden', 'security_status',
+            ...WWC_Agent_Migration::remote_commands(),
             'site_scan', 'content_apply', 'mcp',
         ];
         if (! in_array($command, $allowed, true)) {
@@ -339,6 +340,7 @@ final class WWC_Agent_Rest
                 'site_scan' => WWC_Agent_Site_Intel::scan(),
                 'content_apply' => WWC_Agent_Site_Intel::apply(is_array($payload['ops'] ?? null) ? $payload['ops'] : []),
                 'mcp' => WWC_Agent_Mcp::handle($payload),
+                'migration_profile', 'migration_inventory', 'migration_lift' => WWC_Agent_Migration::handle($command, $payload),
                 'purge_wwc' => WWC_Agent_Backup::purge_managed(),
                 'delete_backup' => WWC_Agent_Backup::delete((string) ($payload['backup_id'] ?? '')),
                 'list_backups' => WWC_Agent_Backup::list(),

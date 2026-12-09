@@ -1430,6 +1430,55 @@ PHP);
         throw new RuntimeException($error);
     }
 
+    /**
+     * wp-cli im Klon. Der Aufruf darf keine Geheimnisse in den Argumenten tragen.
+     *
+     * @param  list<string>  $args
+     */
+    public function runWp(Site $site, array $args, bool $allowFailure = false): string
+    {
+        return $this->wp($this->cloneDir($site), $this->projectName($site), $args, $allowFailure);
+    }
+
+    /**
+     * Klon wird zur Umzugsquelle, ohne den Heartbeat der Live-Site zu übernehmen.
+     *
+     * @param  array<string, mixed>  $runtime
+     */
+    public function configureMigrationSource(Site $site, array $runtime): void
+    {
+        $dir = $this->cloneDir($site).'/html/wp-content/.wwc-private';
+        if (! is_dir($dir) && ! mkdir($dir, 0700, true) && ! is_dir($dir)) {
+            throw new RuntimeException('Vorbereitungsordner im Klon ist nicht schreibbar.');
+        }
+        file_put_contents($dir.'/.htaccess', "Require all denied\nDeny from all\n");
+        $json = json_encode($runtime, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        file_put_contents($dir.'/runtime.json', $json);
+        file_put_contents($dir.'/boot.php', <<<'PHP'
+<?php
+$runtime = json_decode((string) file_get_contents(__DIR__.'/runtime.json'), true);
+if (! is_array($runtime)) {
+    fwrite(STDERR, "runtime ungueltig\n");
+    exit(1);
+}
+update_option('wwc_migration_runtime', $runtime, false);
+$settings = get_option('wwc_agent_settings');
+if (is_array($settings)) {
+    $settings['hmac_secret'] = '';
+    $settings['hmac_secret_previous'] = '';
+    update_option('wwc_agent_settings', $settings, false);
+}
+echo "ok\n";
+PHP);
+        try {
+            $this->runWp($site, ['eval-file', 'wp-content/.wwc-private/boot.php']);
+            $this->runWp($site, ['plugin', 'activate', 'wwc-agent'], true);
+        } finally {
+            @unlink($dir.'/runtime.json');
+            @unlink($dir.'/boot.php');
+        }
+    }
+
     public function cloneDir(Site $site): string
     {
         $dir = storage_path('app/wwc-clones/'.$site->id);

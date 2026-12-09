@@ -10,6 +10,7 @@ import { Flash, PageHeader, Tabs } from "@/components/ui";
 import { api, downloadSiteBackup } from "@/lib/api";
 import { publicPortalHref } from "@/lib/staging";
 import { ContentStudio } from "@/components/ContentStudio";
+import { MigrationPanel, MigrationView } from "@/components/MigrationPanel";
 
 type Backup = {
   id: string;
@@ -178,6 +179,7 @@ type SiteDetail = {
   };
   server_backups?: ServerBackup[];
   dev_clone?: DevClone | null;
+  migration?: MigrationView | null;
   content_studio?: {
     intel?: Record<string, unknown> | null;
     intel_source?: string | null;
@@ -363,7 +365,7 @@ export default function SiteDetailPage() {
       /update|dry-run|multi/i.test(String(j.command || j.progress_ui?.title || ""))
     );
     const interval =
-      tab === "updates" || tab === "staging" || hasUpdateJobs || detail?.dev_clone?.status === "building" || detail?.dev_clone?.status === "promoting"
+      tab === "updates" || tab === "staging" || tab === "umzug" || hasUpdateJobs || detail?.dev_clone?.status === "building" || detail?.dev_clone?.status === "promoting"
         ? 2500
         : 6000;
     const t = setInterval(() => load().catch(() => undefined), interval);
@@ -798,6 +800,7 @@ export default function SiteDetailPage() {
           { id: "backups", label: "Backups" },
           { id: "hardening", label: "Sicherheit" },
           { id: "staging", label: "Development" },
+          { id: "umzug", label: "Umzug" },
           { id: "editor", label: "KI-Editor" },
           { id: "activity", label: "Aktivität" },
         ]}
@@ -2135,6 +2138,14 @@ export default function SiteDetailPage() {
           )}
         </div>
         </>
+      )}
+
+      {tab === "umzug" && (
+        <MigrationPanel
+          siteId={params.id as string}
+          migration={detail.migration}
+          onRefresh={async () => { await load(); }}
+        />
       )}
 
       {tab === "editor" && (

@@ -59,6 +59,14 @@ Route::prefix('agent')->middleware(VerifyAgentHmac::class)->group(function () {
     Route::get('backups/download', [\App\Http\Controllers\Api\AgentBackupController::class, 'download']);
     Route::post('backups/delete', [\App\Http\Controllers\Api\AgentBackupController::class, 'delete']);
     Route::get('promotes/download', [\App\Http\Controllers\Api\AgentClonePromoteController::class, 'download']);
+    Route::get('migrations/current', [\App\Http\Controllers\Api\MigrationController::class, 'agentCurrent']);
+    Route::post('migrations/pair', [\App\Http\Controllers\Api\MigrationController::class, 'agentPair']);
+    Route::post('migrations/step', [\App\Http\Controllers\Api\MigrationController::class, 'agentStep']);
+    Route::post('migrations/switch-auth', [\App\Http\Controllers\Api\MigrationController::class, 'agentSwitchAuth']);
+    Route::post('migrations/switched', [\App\Http\Controllers\Api\MigrationController::class, 'agentSwitched']);
+    Route::post('migrations/rollback-confirm', [\App\Http\Controllers\Api\MigrationController::class, 'agentRollback']);
+    Route::post('migrations/auto-rollback', [\App\Http\Controllers\Api\MigrationController::class, 'agentAutoRollback']);
+    Route::post('migrations/tested', [\App\Http\Controllers\Api\MigrationController::class, 'agentTested']);
 });
 
 Route::middleware(['auth:sanctum', EnsureOrganizationAccess::class])->group(function () {
@@ -110,6 +118,16 @@ Route::middleware(['auth:sanctum', EnsureOrganizationAccess::class])->group(func
     Route::post('/sites/{id}/dev-clone/dry-run', [\App\Http\Controllers\Api\DevCloneController::class, 'dryRun']);
     Route::delete('/sites/{id}/dev-clone', [\App\Http\Controllers\Api\DevCloneController::class, 'destroy']);
     Route::post('/sites/{id}/dev-clone/promote', [\App\Http\Controllers\Api\DevCloneController::class, 'promote']);
+    Route::get('/sites/{id}/migration', [\App\Http\Controllers\Api\MigrationController::class, 'show']);
+    Route::post('/sites/{id}/migration/pair', [\App\Http\Controllers\Api\MigrationController::class, 'pair']);
+    Route::post('/sites/{id}/migration/preflight', [\App\Http\Controllers\Api\MigrationController::class, 'preflight']);
+    Route::post('/sites/{id}/migration/acknowledge', [\App\Http\Controllers\Api\MigrationController::class, 'acknowledge']);
+    Route::put('/sites/{id}/migration/preserve', [\App\Http\Controllers\Api\MigrationController::class, 'preserve']);
+    Route::put('/sites/{id}/migration/settings', [\App\Http\Controllers\Api\MigrationController::class, 'settings']);
+    Route::post('/sites/{id}/migration/prepare', [\App\Http\Controllers\Api\MigrationController::class, 'prepare']);
+    Route::post('/sites/{id}/migration/request-switch', [\App\Http\Controllers\Api\MigrationController::class, 'requestSwitch']);
+    Route::post('/sites/{id}/migration/abort', [\App\Http\Controllers\Api\MigrationController::class, 'abort']);
+    Route::post('/sites/{id}/migration/rollback', [\App\Http\Controllers\Api\MigrationController::class, 'requestRollback']);
     Route::get('/sites/{id}/content-studio', [\App\Http\Controllers\Api\ContentStudioController::class, 'show']);
     Route::post('/sites/{id}/content-studio/target', [\App\Http\Controllers\Api\ContentStudioController::class, 'target']);
     Route::post('/sites/{id}/content-studio/scan', [\App\Http\Controllers\Api\ContentStudioController::class, 'scan']);

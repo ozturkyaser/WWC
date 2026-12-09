@@ -345,6 +345,19 @@ class AgentIngressController extends Controller
                 $clones->queueAfterBackup($site->fresh() ?? $site);
             }
         }
+        if (is_string($job->command) && str_starts_with($job->command, 'migration_')) {
+            try {
+                app(\App\Services\Migration\CloneMigrationService::class)->applyJobResult(
+                    $site->fresh() ?? $site,
+                    $job->command,
+                    $data['status'],
+                    is_array($data['result'] ?? null) ? $data['result'] : [],
+                    $data['error'] ?? null
+                );
+            } catch (\Throwable $e) {
+                Log::warning('migration job result failed', ['error' => $e->getMessage()]);
+            }
+        }
         if (in_array($job->command, ['apply_clone_promote'], true) && in_array($data['status'], ['completed', 'failed'], true)) {
             app(\App\Services\DevCloneService::class)->finishPromote(
                 $site->fresh() ?? $site,

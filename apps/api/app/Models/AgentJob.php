@@ -38,6 +38,13 @@ class AgentJob extends Model
         'site_scan',
         'content_apply',
         'apply_clone_promote',
+        'migration_profile',
+        'migration_inventory',
+        'migration_prepare',
+        'migration_test',
+        'migration_finish',
+        'migration_abort',
+        'migration_lift',
     ];
 
     protected $fillable = [

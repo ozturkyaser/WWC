@@ -28,6 +28,9 @@ final class WWC_Agent_Heartbeat
 
     private static function sendUncaught(bool $includeInventory = true): array|WP_Error
     {
+        if (class_exists('WWC_Agent_Migration') && WWC_Agent_Migration::is_source()) {
+            return new WP_Error('wwc_source', 'Klon-Quelle sendet keinen Heartbeat.');
+        }
         if (! WWC_Agent_Config::is_paired()) {
             return new WP_Error('wwc_unpaired', 'Agent is not paired');
         }
