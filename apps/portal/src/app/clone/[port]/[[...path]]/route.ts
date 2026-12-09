@@ -29,6 +29,9 @@ async function proxy(req: NextRequest, ctx: Ctx): Promise<Response> {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+  req.headers.forEach((value, name) => {
+    if (name.toLowerCase().startsWith("x-wwc-")) headers.set(name, value);
+  });
   headers.set("host", req.headers.get("host") || "localhost");
   headers.set("x-forwarded-proto", "https");
   headers.set("x-forwarded-host", req.headers.get("host") || "");

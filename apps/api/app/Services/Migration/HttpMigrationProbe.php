@@ -30,24 +30,44 @@ final class HttpMigrationProbe implements MigrationProbe
             throw new RuntimeException('Der Klon ist nicht über HTTPS erreichbar.');
         }
         $command = preg_replace('/[^a-z_]/', '', $command) ?: 'profile';
-        $base = rtrim((string) (parse_url($cloneUrl, PHP_URL_PATH) ?: ''), '/');
-        $path = $base.'/wp-json/wwc/v1/migration/'.$command;
         $body = json_encode(['migration_id' => $migrationId] + $payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        $timestamp = (string) time();
-        $nonce = Str::random(32);
-        $signature = HmacSigner::sign('POST', $path, $timestamp, $nonce, $body, $secret);
-        $url = rtrim($cloneUrl, '/').'/wp-json/wwc/v1/migration/'.$command;
+        $publicPath = rtrim((string) (parse_url($cloneUrl, PHP_URL_PATH) ?: ''), '/');
+        $targets = [[
+            'url' => rtrim($cloneUrl, '/').'/wp-json/wwc/v1/migration/'.$command,
+            'path' => $publicPath.'/wp-json/wwc/v1/migration/'.$command,
+        ]];
+        if (preg_match('#/clone/(\d+)$#', $publicPath, $match)) {
+            array_unshift($targets, [
+                'url' => 'http://127.0.0.1:'.$match[1].'/wp-json/wwc/v1/migration/'.$command,
+                'path' => '/wp-json/wwc/v1/migration/'.$command,
+            ]);
+        }
 
-        $response = Http::withHeaders([
-            'Accept' => 'application/json',
-            'Content-Type' => 'application/json',
-            'X-WWC-Timestamp' => $timestamp,
-            'X-WWC-Nonce' => $nonce,
-            'X-WWC-Signature' => $signature,
-        ])->withBody($body, 'application/json')->timeout(90)->post($url);
+        $response = null;
+        $status = 0;
+        foreach ($targets as $target) {
+            $timestamp = (string) time();
+            $nonce = Str::random(32);
+            $signature = HmacSigner::sign('POST', $target['path'], $timestamp, $nonce, $body, $secret);
+            try {
+                $response = Http::withHeaders([
+                    'Accept' => 'application/json',
+                    'Content-Type' => 'application/json',
+                    'X-WWC-Timestamp' => $timestamp,
+                    'X-WWC-Nonce' => $nonce,
+                    'X-WWC-Signature' => $signature,
+                ])->withBody($body, 'application/json')->timeout(90)->post($target['url']);
+            } catch (\Throwable) {
+                continue;
+            }
+            $status = $response->status();
+            if ($response->successful()) {
+                break;
+            }
+        }
 
-        if (! $response->successful()) {
-            throw new RuntimeException('Der Klon-Agent antwortet nicht (HTTP '.$response->status().').');
+        if ($response === null || ! $response->successful()) {
+            throw new RuntimeException('Der Klon-Agent antwortet nicht (HTTP '.($status ?: 502).').');
         }
         $json = $response->json();
         if (! is_array($json)) {
