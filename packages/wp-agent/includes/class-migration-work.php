@@ -30,7 +30,7 @@ final class WWC_Agent_Migration_Work
                     'maintenance_started_at' => time(),
                     'content_locked' => false,
                 ]);
-                file_put_contents(ABSPATH.'.maintenance', '<?php $upgrading = '.time().';');
+                file_put_contents(ABSPATH.'.maintenance', '<?php $upgrading = '.(time() - 3600).';');
                 $steps[] = ['status' => 'frozen', 'summary' => ['maintenance' => true]];
                 WWC_Agent_Migration::local_audit('frozen', 'agent', 'Wartungsmodus an');
             }
@@ -184,25 +184,49 @@ final class WWC_Agent_Migration_Work
             $linked++;
         }
 
-        $pullPaths = array_values(array_map(static fn (array $file): string => (string) $file['path'], $diff['pull']));
-        $pulledBytes = 0;
-        if ($pullPaths !== []) {
+        $state = WWC_Agent_Migration::state();
+        $have = is_array($state['pulled_paths'] ?? null) ? $state['pulled_paths'] : [];
+        $have = array_fill_keys(array_map('strval', $have), true);
+        $pending = [];
+        foreach ($diff['pull'] as $file) {
+            $path = (string) ($file['path'] ?? '');
+            if ($path === '' || isset($have[$path])) {
+                continue;
+            }
+            $pending[] = $file;
+        }
+        $pulledBytes = (int) ($state['pulled_bytes'] ?? 0);
+        $batchBytes = min(8388608, max(WWC_Migration_Plan::CHUNK_MIN, $chunk));
+        $started = microtime(true);
+        $batchNo = (int) ($state['pull_batch'] ?? 0);
+        while ($pending !== []) {
+            if ((microtime(true) - $started) > 50) {
+                return ['continue' => true, 'summary' => ['pull_bytes' => $pulledBytes, 'remaining' => count($pending)]];
+            }
+            $batch = [];
+            $size = 0;
+            while ($pending !== []) {
+                $next = $pending[0];
+                $nextSize = max(1, (int) ($next['size'] ?? 1));
+                if ($batch !== [] && $size + $nextSize > $batchBytes) {
+                    break;
+                }
+                $batch[] = array_shift($pending);
+                $size += $nextSize;
+            }
+            $paths = array_map(static fn (array $file): string => (string) $file['path'], $batch);
+            $prefix = 'b'.$batchNo;
             $packed = WWC_Agent_Migration::signed_post('pack', [
                 'migration_id' => (string) (WWC_Agent_Migration::runtime()['id'] ?? ''),
-                'paths' => $pullPaths,
-                'chunk_bytes' => $chunk,
+                'paths' => $paths,
+                'chunk_bytes' => $batchBytes,
+                'part_prefix' => $prefix,
             ]);
             if (($packed['ok'] ?? false) !== true) {
                 throw new RuntimeException((string) ($packed['error'] ?? 'Differenzpaket fehlt.'));
             }
-            $done = WWC_Agent_Migration::state()['received_parts'] ?? [];
-            $done = is_array($done) ? $done : [];
             foreach ($packed['parts'] ?? [] as $part) {
                 if (! is_array($part)) {
-                    continue;
-                }
-                $name = (string) ($part['name'] ?? '');
-                if (in_array($name, $done, true)) {
                     continue;
                 }
                 $blob = self::download((string) ($part['url'] ?? ''));
@@ -218,11 +242,19 @@ final class WWC_Agent_Migration_Work
                     file_put_contents($dest, $file['bytes']);
                     $pulledBytes += strlen($file['bytes']);
                 }
-                $done[] = $name;
-                WWC_Agent_Migration::save_state(['received_parts' => $done]);
             }
+            foreach ($paths as $path) {
+                $have[$path] = true;
+            }
+            $batchNo++;
+            WWC_Agent_Migration::save_state([
+                'pulled_paths' => array_keys($have),
+                'pulled_bytes' => $pulledBytes,
+                'pull_batch' => $batchNo,
+            ]);
         }
 
+        if (empty(WWC_Agent_Migration::state()['db_imported'])) {
         $database = WWC_Agent_Migration::signed_post('database', [
             'migration_id' => (string) (WWC_Agent_Migration::runtime()['id'] ?? ''),
             'chunk_bytes' => $chunk,
@@ -247,13 +279,15 @@ final class WWC_Agent_Migration_Work
         }
         self::apply_preserved($preserve);
         self::rewrite_staged($staging);
+        WWC_Agent_Migration::save_state(['db_imported' => true, 'authors_mapped' => count($mapped)]);
+        }
 
         return ['summary' => [
             'pull_count' => (int) $diff['pull_count'],
             'pull_bytes' => $pulledBytes,
             'local_count' => $linked,
             'local_bytes' => (int) $diff['local_bytes'],
-            'authors_mapped' => count($mapped),
+            'authors_mapped' => (int) (WWC_Agent_Migration::state()['authors_mapped'] ?? 0),
             'method' => (string) ($plan['method'] ?? 'https'),
         ]];
     }
@@ -262,8 +296,9 @@ final class WWC_Agent_Migration_Work
      * @param  list<string>  $paths
      * @return array<string, mixed>
      */
-    public static function pack_files(array $paths, int $chunkBytes): array
+    public static function pack_files(array $paths, int $chunkBytes, string $partPrefix = ''): array
     {
+        $partPrefix = preg_replace('/[^a-z0-9]/', '', strtolower($partPrefix)) ?? '';
         $groups = [];
         $current = [];
         $size = 0;
@@ -292,7 +327,7 @@ final class WWC_Agent_Migration_Work
         $parts = [];
         foreach ($groups as $index => $group) {
             $blob = WWC_Migration_Plan::encodePart($group);
-            $name = 'files-'.$index.'.part';
+            $name = ($partPrefix !== '' ? $partPrefix.'-' : '').'files-'.$index.'.part';
             file_put_contents($dir.'/'.$name, $blob);
             $parts[] = self::part_descriptor($name, $blob);
         }
@@ -450,7 +485,7 @@ final class WWC_Agent_Migration_Work
                 self::copy_swap($tables);
             }
         }
-        $folders = ['themes', 'plugins', 'uploads'];
+        $folders = ['themes', 'plugins', 'uploads', 'mu-plugins', 'languages'];
         $moved = [];
         wp_mkdir_p(WP_CONTENT_DIR.'/.wwc-old');
         try {
@@ -509,6 +544,7 @@ final class WWC_Agent_Migration_Work
         if (! is_file(WP_CONTENT_DIR.'/.wwc-old/SWAPPED')) {
             return ['ok' => false, 'error' => 'Es gibt keinen abgeschlossenen Tausch.'];
         }
+        WWC_Agent_Migration::lift_maintenance('tests');
         $tests = self::run_tests();
         if ($tests['failed'] !== []) {
             $rolled = self::rollback(true);
@@ -571,7 +607,7 @@ final class WWC_Agent_Migration_Work
                 break;
             }
         }
-        foreach (['themes', 'plugins', 'uploads'] as $folder) {
+        foreach (['themes', 'plugins', 'uploads', 'mu-plugins', 'languages'] as $folder) {
             if (is_dir(WP_CONTENT_DIR.'/.wwc-old/'.$folder)) {
                 $hasOld = true;
             }
@@ -592,7 +628,7 @@ final class WWC_Agent_Migration_Work
         if ($clauses !== [] && $wpdb->query('RENAME TABLE '.implode(', ', $clauses)) === false) {
             return ['ok' => false, 'error' => 'Tabellen ließen sich nicht zurückbenennen.'];
         }
-        foreach (['themes', 'plugins', 'uploads'] as $folder) {
+        foreach (['themes', 'plugins', 'uploads', 'mu-plugins', 'languages'] as $folder) {
             $live = WP_CONTENT_DIR.'/'.$folder;
             $old = WP_CONTENT_DIR.'/.wwc-old/'.$folder;
             $staged = WP_CONTENT_DIR.'/.wwc-staging/'.$folder;
@@ -775,6 +811,9 @@ final class WWC_Agent_Migration_Work
             if (WWC_Migration_Rules::safeRelative($relative) === null || str_contains($relative, '/.wwc-')) {
                 continue;
             }
+            if (preg_match('#/wwc-(staging|backups)(/|$)#', $relative) || WWC_Migration_Rules::excludedRelative($relative)) {
+                continue;
+            }
             $zip->addFile($file->getPathname(), $relative);
         }
         $zip->close();
@@ -794,7 +833,7 @@ final class WWC_Agent_Migration_Work
         file_put_contents($dir.'/state.json', (string) wp_json_encode([
             'prefix' => $wpdb->prefix,
             'tables' => $tables,
-            'folders' => ['themes', 'plugins', 'uploads'],
+            'folders' => ['themes', 'plugins', 'uploads', 'mu-plugins', 'languages'],
             'content_dir' => WP_CONTENT_DIR,
             'wp_config' => ABSPATH.'wp-config.php',
         ]));

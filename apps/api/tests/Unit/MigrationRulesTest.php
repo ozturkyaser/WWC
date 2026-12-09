@@ -106,19 +106,23 @@ class MigrationRulesTest extends TestCase
             ['path' => 'wp-content/uploads/a.jpg', 'size' => 10, 'mtime' => 1, 'type' => 'file'],
             ['path' => 'wp-content/uploads/b.jpg', 'size' => 10, 'mtime' => 2, 'sha256' => 'abc', 'type' => 'file'],
             ['path' => 'wp-content/uploads/c.jpg', 'size' => 4, 'mtime' => 3, 'type' => 'file'],
+            ['path' => 'wp-content/uploads/d.png', 'size' => 10, 'mtime' => 4, 'type' => 'file'],
+            ['path' => 'wp-content/mu-plugins/extra.css', 'size' => 8, 'mtime' => 4, 'type' => 'file'],
             ['path' => 'wp-content/themes/cuno', 'type' => 'package', 'version' => '1', 'sha256' => 'same'],
             ['path' => 'wp-content/themes/cuno/style.css', 'size' => 20, 'mtime' => 1, 'type' => 'file'],
             ['path' => 'wp-content/themes/cuno/style.css.ci-bak-20261208', 'size' => 9, 'mtime' => 1, 'type' => 'file'],
         ], [
             ['path' => 'wp-content/uploads/a.jpg', 'size' => 10, 'mtime' => 1, 'type' => 'file'],
             ['path' => 'wp-content/uploads/b.jpg', 'size' => 10, 'mtime' => 9, 'sha256' => 'abc', 'type' => 'file'],
+            ['path' => 'wp-content/uploads/d.png', 'size' => 10, 'mtime' => 8, 'type' => 'file'],
+            ['path' => 'wp-content/mu-plugins/extra.css', 'size' => 8, 'mtime' => 9, 'type' => 'file'],
             ['path' => 'wp-content/themes/cuno', 'type' => 'package', 'version' => '1', 'sha256' => 'same'],
             ['path' => 'wp-content/themes/cuno/style.css', 'size' => 99, 'mtime' => 9, 'type' => 'file'],
         ]);
 
         $pullPaths = array_column($diff['pull'], 'path');
-        $this->assertSame(['wp-content/uploads/c.jpg'], $pullPaths);
-        $this->assertSame(4, $diff['pull_bytes']);
+        $this->assertEqualsCanonicalizing(['wp-content/uploads/c.jpg', 'wp-content/mu-plugins/extra.css'], $pullPaths);
+        $this->assertSame(12, $diff['pull_bytes']);
         $this->assertGreaterThan(0, $diff['local_count']);
         $this->assertContains('wp-content/themes/cuno/style.css.ci-bak-20261208', $diff['excluded']);
     }

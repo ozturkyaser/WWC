@@ -212,7 +212,11 @@ final class WWC_Agent_Migration
             'peer' => ['ok' => true, 'hostname' => (string) gethostname(), 'docroot' => ABSPATH],
             'freeze' => self::freeze_source(),
             'unfreeze' => self::unfreeze_source(),
-            'pack' => WWC_Agent_Migration_Work::pack_files(is_array($payload['paths'] ?? null) ? $payload['paths'] : [], (int) ($payload['chunk_bytes'] ?? WWC_Migration_Plan::CHUNK_MIN)),
+            'pack' => WWC_Agent_Migration_Work::pack_files(
+                is_array($payload['paths'] ?? null) ? $payload['paths'] : [],
+                (int) ($payload['chunk_bytes'] ?? WWC_Migration_Plan::CHUNK_MIN),
+                (string) ($payload['part_prefix'] ?? '')
+            ),
             'database' => WWC_Agent_Migration_Work::export_database((int) ($payload['chunk_bytes'] ?? WWC_Migration_Plan::CHUNK_MIN)),
             default => ['ok' => false, 'error' => 'Unbekannt'],
         };
@@ -417,6 +421,10 @@ final class WWC_Agent_Migration
             return;
         }
         if (is_user_logged_in() && current_user_can('manage_options')) {
+            return;
+        }
+        $page = (string) ($GLOBALS['pagenow'] ?? '');
+        if (in_array($page, ['wp-login.php', 'wp-cron.php'], true)) {
             return;
         }
         if (! headers_sent()) {

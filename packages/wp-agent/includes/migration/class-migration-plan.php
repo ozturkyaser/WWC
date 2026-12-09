@@ -102,15 +102,18 @@ final class WWC_Migration_Plan
                 $pull[] = $file + ['path' => $path];
                 continue;
             }
-            $sameMeta = (int) ($live['size'] ?? -1) === (int) ($file['size'] ?? -2)
-                && (int) ($live['mtime'] ?? -1) === (int) ($file['mtime'] ?? -2);
-            if ($sameMeta) {
-                $local[] = $file + ['path' => $path];
-                continue;
-            }
             $cloneSha = (string) ($file['sha256'] ?? '');
             $liveSha = (string) ($live['sha256'] ?? '');
-            if ($cloneSha !== '' && $liveSha !== '' && hash_equals($cloneSha, $liveSha)) {
+            if ($cloneSha !== '' && $liveSha !== '') {
+                if (hash_equals($cloneSha, $liveSha)) {
+                    $local[] = $file + ['path' => $path];
+                } else {
+                    $pull[] = $file + ['path' => $path];
+                }
+                continue;
+            }
+            $sameSize = (int) ($live['size'] ?? -1) === (int) ($file['size'] ?? -2);
+            if ($sameSize && ! self::carriesText($path)) {
                 $local[] = $file + ['path' => $path];
                 continue;
             }
@@ -271,5 +274,16 @@ final class WWC_Migration_Plan
         $path = str_replace('\\', '/', $path);
 
         return ltrim($path, '/');
+    }
+
+    /**
+     * Text wird auch bei gleicher Größe geholt, weil eine Bearbeitung die Länge nicht ändern muss.
+     * Bilder und Schriften mit gleicher Größe bleiben auf der Live-Site und werden nur verknüpft.
+     */
+    public static function carriesText(string $path): bool
+    {
+        $ext = strtolower(pathinfo(self::norm($path), PATHINFO_EXTENSION));
+
+        return in_array($ext, ['php', 'css', 'js', 'json', 'html', 'htm', 'txt', 'xml', 'svg', 'po', 'pot', 'mo'], true);
     }
 }
