@@ -267,7 +267,7 @@ final class WWC_Agent_Background
             return;
         }
 
-        @set_time_limit(900);
+        @set_time_limit(in_array($command, ['migration_prepare', 'migration_test', 'migration_finish'], true) ? 0 : 900);
         @ini_set('memory_limit', '512M');
 
         WWC_Agent_Job_Progress::begin($jobId);

@@ -95,6 +95,7 @@ final class WWC_Agent_Migration_Work
     public static function backup(): array
     {
         global $wpdb;
+        @set_time_limit(0);
         $dir = WWC_Agent_Migration::private_dir();
         $location = (string) (WWC_Agent_Migration::state()['backup_location'] ?? 'outside');
         $dump = $dir.'/database.jsonl';
@@ -102,7 +103,7 @@ final class WWC_Agent_Migration_Work
         if ($handle === false) {
             throw new RuntimeException('Sicherungsdatei nicht schreibbar.');
         }
-        $tables = self::all_tables();
+        $tables = self::backup_tables();
         $count = 0;
         foreach ($tables as $table) {
             $create = $wpdb->get_row('SHOW CREATE TABLE '.self::ident($table), ARRAY_N);
@@ -129,7 +130,7 @@ final class WWC_Agent_Migration_Work
         $verified = self::verify_dump($dump, $count);
         $archive = $dir.'/wp-content.zip';
         self::archive_content($archive);
-        $bytes = (int) filesize($dump) + (int) (@filesize($archive) ?: 0);
+        $bytes = (int) filesize($dump) + (int) (@filesize($archive) ?: 0) + (int) (@filesize($archive.'.tar') ?: 0);
         self::write_recovery($dir);
         WWC_Agent_Migration::local_audit('backed_up', 'agent', $verified ? 'Sicherung geprüft' : 'Sicherung ungültig');
 
@@ -792,6 +793,23 @@ final class WWC_Agent_Migration_Work
 
     private static function archive_content(string $target): void
     {
+        @set_time_limit(0);
+        if (function_exists('exec')) {
+            $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
+            if (! in_array('exec', $disabled, true)) {
+                $root = dirname(WP_CONTENT_DIR);
+                $tar = $target.'.tar';
+                $cmd = 'tar -cf '.escapeshellarg($tar)
+                    .' -C '.escapeshellarg($root)
+                    .' --exclude=wp-content/cache --exclude=wp-content/wwc-staging --exclude=wp-content/wwc-backups --exclude=wp-content/upgrade'
+                    .' wp-content/themes wp-content/plugins wp-content/uploads wp-content/mu-plugins wp-content/languages';
+                $code = 1;
+                @exec($cmd, $unused, $code);
+                if ($code === 0 && is_file($tar) && (int) filesize($tar) > 0) {
+                    return;
+                }
+            }
+        }
         if (! class_exists(ZipArchive::class)) {
             file_put_contents($target.'.manifest', 'zip-missing');
 
@@ -1065,6 +1083,34 @@ final class WWC_Agent_Migration_Work
         }
 
         return WP_CONTENT_DIR.'/'.substr($safe, strlen('wp-content/'));
+    }
+
+    /**
+     * @return list<string>
+     */
+    /**
+     * @return list<string>
+     */
+    private static function backup_tables(): array
+    {
+        global $wpdb;
+        $tables = [];
+        foreach (self::all_tables() as $table) {
+            if (! str_starts_with($table, $wpdb->prefix)) {
+                continue;
+            }
+            $base = substr($table, strlen($wpdb->prefix));
+            if (str_starts_with($base, 'wwcnew_') || str_starts_with($base, 'wwcold_') || str_starts_with($base, 'wwcchk_')) {
+                continue;
+            }
+            if (preg_match('/^(wf|wordfence|actionscheduler|aiowps|litespeed|wc_session|statistics)/i', $base)
+                || preg_match('/(_log|_logs|_sessions)$/i', $base)) {
+                continue;
+            }
+            $tables[] = $table;
+        }
+
+        return $tables;
     }
 
     /**
