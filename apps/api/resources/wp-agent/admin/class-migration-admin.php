@@ -43,13 +43,21 @@ final class WWC_Agent_Migration_Admin
             <?php endif; ?>
 
             <h2>Kopplung</h2>
-            <?php if (($runtime['role'] ?? '') === 'target' && ! empty($runtime['clone_url'])): ?>
+            <?php
+            $remoteStatus = (string) ($remote['status'] ?? 'none');
+            $serverCoupled = in_array($remoteStatus, ['paired', 'preflight_ok', 'frozen', 'backed_up', 'staged', 'verified', 'switched', 'tested', 'completed'], true);
+            $localCoupled = ($runtime['role'] ?? '') === 'target' && ! empty($runtime['clone_url']);
+            ?>
+            <?php if ($localCoupled && $serverCoupled): ?>
                 <p>Gekoppelt mit <code><?php echo esc_html((string) $runtime['clone_url']); ?></code>
                     <?php if (! empty($runtime['paired_at'])): ?>
                         seit <?php echo esc_html((string) $runtime['paired_at']); ?>
                     <?php endif; ?>
                 </p>
             <?php else: ?>
+                <?php if ($localCoupled): ?>
+                    <div class="notice notice-warning"><p>Diese Seite merkt sich eine alte Kopplung. Der Server steht auf „<?php echo esc_html($remoteStatus); ?>“. Trag den neuen Code ein.</p></div>
+                <?php endif; ?>
                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <?php wp_nonce_field('wwc_migration_pair'); ?>
                     <input type="hidden" name="action" value="wwc_migration_pair">

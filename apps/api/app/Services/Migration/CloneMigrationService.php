@@ -186,7 +186,7 @@ final class CloneMigrationService
         $typed = strtoupper(trim($code));
         $migration = SiteMigration::query()
             ->where('site_id', $site->id)
-            ->where('status', 'pairing')
+            ->whereIn('status', ['pairing', 'failed'])
             ->whereIn('pair_code_hash', array_values(array_unique([
                 hash('sha256', $normalized),
                 hash('sha256', $typed),
@@ -195,6 +195,13 @@ final class CloneMigrationService
             ->first();
         if (! $migration || ! $migration->pair_code_expires_at || $migration->pair_code_expires_at->isPast()) {
             throw new RuntimeException('Der Code ist ungültig oder abgelaufen.');
+        }
+        if ($migration->status === 'failed') {
+            $migration->status = 'pairing';
+            $migration->outcome = null;
+            $migration->error = null;
+            $migration->pair_code_expires_at = now()->addMinutes(20);
+            $migration->save();
         }
 
         $secret = bin2hex(random_bytes(32));
