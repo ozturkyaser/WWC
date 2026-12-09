@@ -93,10 +93,19 @@ class CloneMigrationTest extends TestCase
         $this->assertNotSame($first->json('code'), $second->json('code'));
         $this->assertSame(1, SiteMigration::query()->count());
 
-        SiteMigration::firstOrFail()->update(['status' => 'paired']);
+        SiteMigration::firstOrFail()->update(['status' => 'paired', 'error' => null]);
         $this->withToken($this->token)
             ->postJson('/api/sites/'.$this->site->id.'/migration/pair')
             ->assertStatus(422);
+
+        SiteMigration::firstOrFail()->update([
+            'status' => 'paired',
+            'error' => 'Klon konnte nicht als Quelle eingerichtet werden.',
+        ]);
+        $this->withToken($this->token)
+            ->postJson('/api/sites/'.$this->site->id.'/migration/pair')
+            ->assertOk()
+            ->assertJsonPath('status', 'pairing');
     }
 
     public function test_displayed_code_with_hyphen_completes_pairing(): void

@@ -128,7 +128,12 @@ final class CloneMigrationService
         }
         $pending = SiteMigration::query()
             ->where('site_id', $site->id)
-            ->where('status', 'pairing')
+            ->where(function ($query): void {
+                $query->where('status', 'pairing')
+                    ->orWhere(function ($inner): void {
+                        $inner->where('status', 'paired')->whereNotNull('error');
+                    });
+            })
             ->latest()
             ->first();
         if (! $pending && $this->locking($site)) {
@@ -154,6 +159,7 @@ final class CloneMigrationService
             'settings' => ['rollback_days' => 14, 'maintenance_minutes' => 60],
             'pair_code_hash' => hash('sha256', $this->normalizeCode($code)),
             'pair_code_expires_at' => now()->addMinutes(10),
+            'pair_secret_encrypted' => null,
             'error' => null,
         ];
         $migration = $pending ?? new SiteMigration;
@@ -204,9 +210,12 @@ final class CloneMigrationService
         try {
             $this->installer->install($site, $runtime);
         } catch (\Throwable $e) {
-            $migration->error = 'Klon konnte nicht als Quelle eingerichtet werden.';
+            $detail = mb_substr(trim(preg_replace('/\s+/', ' ', $e->getMessage()) ?? ''), 0, 220);
+            $migration->status = 'pairing';
+            $migration->pair_secret_encrypted = null;
+            $migration->error = 'Klon konnte nicht als Quelle eingerichtet werden. '.$detail;
             $migration->save();
-            throw new RuntimeException('Klon konnte nicht als Quelle eingerichtet werden.', 0, $e);
+            throw new RuntimeException($migration->error, 0, $e);
         }
 
         $migration->setPairSecret($secret);

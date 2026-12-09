@@ -1451,31 +1451,54 @@ PHP);
         if (! is_dir($dir) && ! mkdir($dir, 0700, true) && ! is_dir($dir)) {
             throw new RuntimeException('Vorbereitungsordner im Klon ist nicht schreibbar.');
         }
+        @chmod($dir, 0755);
         file_put_contents($dir.'/.htaccess', "Require all denied\nDeny from all\n");
         $json = json_encode($runtime, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        file_put_contents($dir.'/runtime.json', $json);
-        file_put_contents($dir.'/boot.php', <<<'PHP'
-<?php
-$runtime = json_decode((string) file_get_contents(__DIR__.'/runtime.json'), true);
-if (! is_array($runtime)) {
-    fwrite(STDERR, "runtime ungueltig\n");
-    exit(1);
-}
-update_option('wwc_migration_runtime', $runtime, false);
-$settings = get_option('wwc_agent_settings');
-if (is_array($settings)) {
-    $settings['hmac_secret'] = '';
-    $settings['hmac_secret_previous'] = '';
-    update_option('wwc_agent_settings', $settings, false);
-}
-echo "ok\n";
-PHP);
+        if (file_put_contents($dir.'/runtime.json', $json) === false) {
+            throw new RuntimeException('Laufzeitdatei im Klon konnte nicht geschrieben werden.');
+        }
+        @chmod($dir.'/runtime.json', 0644);
+        $this->syncAgentPlugin($this->cloneDir($site).'/html');
+        $php = ' $runtime = json_decode((string) file_get_contents("/var/www/html/wp-content/.wwc-private/runtime.json"), true);'
+            .' if (! is_array($runtime)) { fwrite(STDERR, "runtime ungueltig\n"); exit(1); }'
+            .' update_option("wwc_migration_runtime", $runtime, false);'
+            .' $settings = get_option("wwc_agent_settings");'
+            .' if (is_array($settings)) { $settings["hmac_secret"] = ""; $settings["hmac_secret_previous"] = ""; update_option("wwc_agent_settings", $settings, false); }'
+            .' echo "ok\n";';
         try {
-            $this->runWp($site, ['eval-file', 'wp-content/.wwc-private/boot.php']);
+            $this->runWp($site, ['eval', $php]);
             $this->runWp($site, ['plugin', 'activate', 'wwc-agent'], true);
         } finally {
             @unlink($dir.'/runtime.json');
-            @unlink($dir.'/boot.php');
+        }
+    }
+
+    private function syncAgentPlugin(string $html): void
+    {
+        $source = dirname(base_path(), 2).'/packages/wp-agent';
+        if (! is_file($source.'/wwc-agent.php')) {
+            throw new RuntimeException('Aktuelle Agent-Quelle fehlt auf dem Server.');
+        }
+        $dest = rtrim($html, '/').'/wp-content/plugins/wwc-agent';
+        if (! is_dir($dest) && ! mkdir($dest, 0755, true) && ! is_dir($dest)) {
+            throw new RuntimeException('Plugin-Ordner im Klon ist nicht schreibbar.');
+        }
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::SELF_FIRST
+        );
+        foreach ($iterator as $item) {
+            $relative = substr($item->getPathname(), strlen(rtrim($source, '/')) + 1);
+            $target = $dest.'/'.$relative;
+            if ($item->isDir()) {
+                if (! is_dir($target) && ! mkdir($target, 0755, true) && ! is_dir($target)) {
+                    throw new RuntimeException('Agent-Ordner im Klon ist nicht schreibbar.');
+                }
+                continue;
+            }
+            if (! copy($item->getPathname(), $target)) {
+                throw new RuntimeException('Agent im Klon konnte nicht aktualisiert werden.');
+            }
         }
     }
 
