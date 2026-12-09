@@ -126,7 +126,12 @@ final class CloneMigrationService
         if (version_compare($version, \WWC_Migration_Rules::MIN_AGENT, '<')) {
             throw new RuntimeException('Der Live-Agent muss mindestens Version '.\WWC_Migration_Rules::MIN_AGENT.' sein.');
         }
-        if ($this->locking($site)) {
+        $pending = SiteMigration::query()
+            ->where('site_id', $site->id)
+            ->where('status', 'pairing')
+            ->latest()
+            ->first();
+        if (! $pending && $this->locking($site)) {
             throw new RuntimeException('Für diese Site läuft bereits ein Umzug oder die Rücknahmefrist ist noch offen.');
         }
 
@@ -137,7 +142,7 @@ final class CloneMigrationService
         }
 
         $code = $this->makeCode();
-        $migration = new SiteMigration([
+        $attributes = [
             'organization_id' => $site->organization_id,
             'site_id' => $site->id,
             'status' => 'pairing',
@@ -147,9 +152,12 @@ final class CloneMigrationService
             'target_url' => $target,
             'preserve' => \WWC_Migration_Rules::defaultPreservedKeys(),
             'settings' => ['rollback_days' => 14, 'maintenance_minutes' => 60],
-            'pair_code_hash' => hash('sha256', $code),
+            'pair_code_hash' => hash('sha256', $this->normalizeCode($code)),
             'pair_code_expires_at' => now()->addMinutes(10),
-        ]);
+            'error' => null,
+        ];
+        $migration = $pending ?? new SiteMigration;
+        $migration->fill($attributes);
         $migration->save();
         $this->audit($migration, 'pairing', $this->actor($user), 'Code erzeugt');
 
@@ -168,11 +176,15 @@ final class CloneMigrationService
      */
     public function completePair(Site $site, string $code): array
     {
-        $code = strtoupper(preg_replace('/[^A-Z0-9]/', '', $code) ?? '');
+        $normalized = $this->normalizeCode($code);
+        $typed = strtoupper(trim($code));
         $migration = SiteMigration::query()
             ->where('site_id', $site->id)
             ->where('status', 'pairing')
-            ->where('pair_code_hash', hash('sha256', $code))
+            ->whereIn('pair_code_hash', array_values(array_unique([
+                hash('sha256', $normalized),
+                hash('sha256', $typed),
+            ])))
             ->latest()
             ->first();
         if (! $migration || ! $migration->pair_code_expires_at || $migration->pair_code_expires_at->isPast()) {
@@ -896,5 +908,12 @@ final class CloneMigrationService
         }
 
         return substr($raw, 0, 4).'-'.substr($raw, 4);
+    }
+
+    private function normalizeCode(string $code): string
+    {
+        $code = strtoupper(trim($code));
+
+        return preg_replace('/[^A-Z0-9]/', '', $code) ?? '';
     }
 }

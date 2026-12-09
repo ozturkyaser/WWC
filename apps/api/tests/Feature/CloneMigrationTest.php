@@ -88,10 +88,29 @@ class CloneMigrationTest extends TestCase
 
     public function test_second_migration_is_blocked_while_one_is_open(): void
     {
-        $this->withToken($this->token)->postJson('/api/sites/'.$this->site->id.'/migration/pair')->assertOk();
+        $first = $this->withToken($this->token)->postJson('/api/sites/'.$this->site->id.'/migration/pair')->assertOk();
+        $second = $this->withToken($this->token)->postJson('/api/sites/'.$this->site->id.'/migration/pair')->assertOk();
+        $this->assertNotSame($first->json('code'), $second->json('code'));
+        $this->assertSame(1, SiteMigration::query()->count());
+
+        SiteMigration::firstOrFail()->update(['status' => 'paired']);
         $this->withToken($this->token)
             ->postJson('/api/sites/'.$this->site->id.'/migration/pair')
             ->assertStatus(422);
+    }
+
+    public function test_displayed_code_with_hyphen_completes_pairing(): void
+    {
+        $res = $this->withToken($this->token)->postJson('/api/sites/'.$this->site->id.'/migration/pair')->assertOk();
+        $code = (string) $res->json('code');
+        $this->assertStringContainsString('-', $code);
+
+        $done = $this->agentPost('/api/agent/migrations/pair', ['code' => strtolower($code)]);
+        $done->assertOk()->assertJsonPath('status', 'paired');
+        $secret = (string) $done->json('secret');
+        $this->assertNotSame('', $secret);
+        $this->assertStringNotContainsString($secret, AuditLog::query()->pluck('meta')->toJson());
+        $this->assertNull(SiteMigration::firstOrFail()->pair_code_hash);
     }
 
     public function test_preflight_stops_on_a_blocker_and_keeps_warnings_until_acknowledged(): void
