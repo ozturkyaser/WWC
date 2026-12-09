@@ -47,8 +47,11 @@ final class WWC_Agent_Migration_Admin
             $remoteStatus = (string) ($remote['status'] ?? 'none');
             $serverCoupled = in_array($remoteStatus, ['paired', 'preflight_ok', 'frozen', 'backed_up', 'staged', 'verified', 'switched', 'tested', 'completed'], true);
             $localCoupled = ($runtime['role'] ?? '') === 'target' && ! empty($runtime['clone_url']);
+            $isSource = ($runtime['role'] ?? '') === 'source';
             ?>
-            <?php if ($localCoupled && $serverCoupled): ?>
+            <?php if ($isSource): ?>
+                <div class="notice notice-success"><p>Dieser Klon ist die Quelle und bereits gekoppelt. Hier wird kein Code eingetragen und kein Code angezeigt. Der nächste Schritt liegt im WWC-Portal unter dem Tab Umzug: Vorprüfung.</p></div>
+            <?php elseif ($localCoupled && $serverCoupled): ?>
                 <p>Gekoppelt mit <code><?php echo esc_html((string) $runtime['clone_url']); ?></code>
                     <?php if (! empty($runtime['paired_at'])): ?>
                         seit <?php echo esc_html((string) $runtime['paired_at']); ?>

@@ -723,7 +723,7 @@ final class CloneMigrationService
     {
         return match ($migration->status) {
             'pairing' => 'Code im wp-admin der Live-Site eintragen.',
-            'paired' => $migration->error ? (string) $migration->error : 'Vorprüfung ausstehend oder Warnungen noch nicht bestätigt.',
+            'paired' => 'Gekoppelt. Als Nächstes im Portal auf Vorprüfung klicken. Auf dem Klon gibt es kein Code-Feld.',
             'preflight_ok' => 'Vorprüfung in Ordnung. Als Nächstes Sicherung und Vorbereitung.',
             'frozen' => 'Live-Site ist im Wartungsmodus. Sicherung läuft oder steht aus.',
             'backed_up' => 'Sicherung geprüft. Vorbereitung läuft oder steht aus.',
